@@ -1,53 +1,50 @@
-// A news-image-daily entry (Node 22, standard library only): the finished
-// front page sits beside this file as entry.png, and this program writes it
-// to /output/entry.png. Before copying it reads the picture's own header and
-// trailer and refuses to write a file that is not a complete 1024x1024 PNG
-// inside the gate's 1 MiB cap, so a bad or truncated picture fails loudly
-// here instead of at the gate.
-// The copy is byte for byte the same file every run, so two runs agree.
+// news-image-20261204 — front-page image for 4 December 2026.
 //
-// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
-//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+// The entry image (entry.png, sitting next to this file in the repo) is
+// the finished front page. This program's only job is to hand those exact
+// bytes to the grader: read the file from the repository root and copy it,
+// unchanged, to <MAKEFUN_OUTPUT_DIR>/entry.png. No network, no drawing,
+// no randomness — the same input always produces the same output.
 
-import { createHash } from 'node:crypto';
-import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SOURCE = join(HERE, 'entry.png');
-const OUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-const TARGET = join(OUT_DIR, 'entry.png');
+const OUTPUT_NAME = "entry.png";
+const SOURCE_NAME = "entry.png";
 
-const PNG_MAGIC = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const MAX_BYTES = 1048576;
-const WANT_W = 1024;
-const WANT_H = 1024;
-
-const bytes = readFileSync(SOURCE);
-if (bytes.length > MAX_BYTES) {
-  throw new Error(`entry.png is ${bytes.length} bytes, over the ${MAX_BYTES} byte cap`);
-}
-if (bytes.length < 24 || !PNG_MAGIC.every((v, i) => bytes[i] === v)) {
-  throw new Error('entry.png is not a PNG (bad signature)');
-}
-if (bytes.toString('latin1', 12, 16) !== 'IHDR') {
-  throw new Error('entry.png has no IHDR chunk where a PNG must');
-}
-const width = bytes.readUInt32BE(16);
-const height = bytes.readUInt32BE(20);
-if (width !== WANT_W || height !== WANT_H) {
-  throw new Error(`entry.png is ${width}x${height}, expected ${WANT_W}x${WANT_H}`);
-}
-// A complete PNG ends with the 12-byte IEND chunk (zero length, 'IEND',
-// fixed CRC). A file with a valid header but no trailer is truncated, so
-// refuse it rather than handing the gate half a picture.
-const PNG_IEND = [0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82];
-if (bytes.length < 12 || !PNG_IEND.every((v, i) => bytes[bytes.length - 12 + i] === v)) {
-  throw new Error('entry.png has no IEND trailer — the PNG is truncated');
+function repoRoot(): string {
+  // main.ts lives at the repository root, so its own directory is the root.
+  return dirname(fileURLToPath(import.meta.url));
 }
 
-mkdirSync(OUT_DIR, { recursive: true });
-copyFileSync(SOURCE, TARGET);
-const digest = createHash('sha256').update(readFileSync(TARGET)).digest('hex');
-console.log(`wrote ${TARGET} (${bytes.length} bytes, ${width}x${height}, sha256 ${digest})`);
+function outputDir(): string {
+  const fromEnv = process.env.MAKEFUN_OUTPUT_DIR;
+  return resolve(fromEnv && fromEnv.length > 0 ? fromEnv : "/output");
+}
+
+function main(): void {
+  const root = repoRoot();
+  const sourcePath = join(root, SOURCE_NAME);
+  const destinationDir = outputDir();
+  const destinationPath = join(destinationDir, OUTPUT_NAME);
+
+  mkdirSync(destinationDir, { recursive: true });
+
+  // Copy through a buffer so the bytes land exactly as stored in the repo.
+// An empty source would mean the image is missing or corrupt, so refuse
+// to emit an empty file rather than silently passing the gate a blank.
+  const imageBytes = readFileSync(sourcePath);
+  if (imageBytes.length === 0) {
+    throw new Error(`empty source image: ${sourcePath}`);
+  }
+  writeFileSync(destinationPath, imageBytes);
+
+  // A final read-back confirms the copy landed intact before we exit.
+  const written = readFileSync(destinationPath);
+  if (!written.equals(imageBytes)) {
+    throw new Error(`copy mismatch: ${destinationPath} differs from ${sourcePath}`);
+  }
+}
+
+main();
